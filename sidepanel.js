@@ -136,11 +136,18 @@ async function refreshTarget() {
 }
 
 async function sendToTab(tabId, msg) {
-  try {
-    return await chrome.tabs.sendMessage(tabId, msg);
-  } catch {
-    throw new Error("this page blocks extensions. Try a normal web page.");
+  return chrome.tabs.sendMessage(tabId, msg);
+}
+
+function tabErrorMessage(err, tab) {
+  const raw = String((err && err.message) || err || "");
+  if (/Receiving end does not exist|Could not establish connection|message port closed|cannot access/i.test(raw)) {
+    const web = /^https?:/i.test((tab && tab.url) || "");
+    return web
+      ? "Ecoglaze could not reach this page. Reload the page, then try again."
+      : "This page cannot be edited. Open a normal web page.";
   }
+  return raw;
 }
 
 // ---------- WebGPU backend (Transformers.js + Minico M1.1 ONNX) ----------
@@ -337,7 +344,7 @@ async function rewritePage() {
       await sendToTab(tab.id, { type: "pp-restore" });
       extracted = await sendToTab(tab.id, { type: "pp-extract", limit: MAX_CHUNKS });
     } catch (err) {
-      setStatus("Cannot edit this page: " + err.message, "fail");
+      setStatus(tabErrorMessage(err, tab), "fail");
       return;
     }
     const chunks = (extracted && extracted.chunks) || [];
@@ -407,7 +414,7 @@ async function restorePage() {
     const n = res && res.restored ? res.restored : 0;
     setStatus(n ? "Original restored, " + n + " sections" : "Nothing to restore", n ? "ok" : "idle");
   } catch (err) {
-    setStatus("Could not restore: " + err.message, "fail");
+    setStatus(tabErrorMessage(err, tab), "fail");
   }
 }
 
@@ -418,7 +425,7 @@ async function toggleReadMode() {
     await sendToTab(tab.id, { type: "pp-readmode", on: els.readmode.checked });
   } catch (err) {
     els.readmode.checked = !els.readmode.checked;
-    setStatus("Cannot apply read mode on this page", "warn");
+    setStatus(tabErrorMessage(err, tab), "warn");
   }
 }
 
@@ -438,8 +445,9 @@ async function handleSelection(msg, tabId) {
   }
 }
 
-chrome.runtime.onMessage.addListener((msg, sender) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === "pp-selection" && sender.tab && sender.tab.id) {
+    sendResponse({ received: true });
     handleSelection(msg, sender.tab.id);
   }
 });

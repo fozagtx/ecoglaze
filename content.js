@@ -264,8 +264,17 @@
     after.replaceChildren();
     if (msg.error) {
       result.classList.add("err");
-      result.textContent = "Could not: " + msg.error;
-      addAfterButton("Close", () => hideBubble());
+      if (msg.error === "NO_PANEL") {
+        result.textContent = "Open Ecoglaze from the toolbar, then try again.";
+        addAfterButton("Close", () => hideBubble());
+      } else if (/context invalidated|receiving end does not exist|message port closed/i.test(msg.error)) {
+        result.textContent = "Ecoglaze was updated. Reload this page to use it again.";
+        addAfterButton("Reload page", () => window.location.reload(), true);
+        addAfterButton("Close", () => hideBubble());
+      } else {
+        result.textContent = "Could not: " + msg.error;
+        addAfterButton("Close", () => hideBubble());
+      }
       return;
     }
     result.classList.remove("err");
@@ -307,17 +316,44 @@
     hideBubble();
   }
 
+  function contextAlive() {
+    try {
+      return !!(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  }
+
+  function sendRuntime(msg, onError) {
+    if (!contextAlive()) {
+      onError("invalidated");
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(msg, () => {
+        let lastError = "";
+        try {
+          lastError = (chrome.runtime.lastError && chrome.runtime.lastError.message) || "";
+        } catch {
+          lastError = "Extension context invalidated";
+        }
+        if (!lastError) return;
+        onError(/context invalidated/i.test(lastError) ? "invalidated" : "nopanel");
+      });
+    } catch {
+      onError("invalidated");
+    }
+  }
+
   function onBubbleClick(e) {
     const btn = e.target.closest ? e.target.closest("button[data-a]") : null;
     if (!btn) return;
     const action = btn.dataset.a;
     pendingAction = action;
     setBubbleBusy(true);
-    try {
-      chrome.runtime.sendMessage({ type: "pp-selection", action, text: savedText });
-    } catch (err) {
-      showResult({ error: "extension context unavailable", action });
-    }
+    sendRuntime({ type: "pp-selection", action, text: savedText }, (kind) => {
+      showResult({ error: kind === "nopanel" ? "NO_PANEL" : "Extension context invalidated.", action });
+    });
   }
 
   document.addEventListener(
