@@ -1,111 +1,140 @@
-<p align="center"><img src="assets/icon128.png" width="80" height="80" alt="Ecoglaze icon"></p>
+<div align="center">
 
 # Ecoglaze
 
 **Readable web, on your machine.**
 
-Ecoglaze is a Chrome/Edge (Manifest V3) side-panel extension that rewrites any web page, or a selected sentence, into plain, ADHD- or dyslexia-friendly text. The model runs on your computer, in the browser or against a local server, so nothing you read is sent anywhere.
+Ecoglaze turns any page, or one selected sentence, into plain, ADHD- or dyslexia-friendly text. The model runs on your own computer, so nothing you read is sent anywhere.
+
+</div>
 
 ![Ecoglaze side panel beside a rewritten Wikipedia article](assets/screenshot.png)
 
-## Features
+## The problem
 
-- **Five reading profiles:** Plain English, ADHD-friendly (bullets), Dyslexia-friendly, Young reader (10 to 13), Plain English (ESL).
-- **Rewrite page:** rewrites up to 40 visible text blocks, applying each one as it finishes. Stop interrupts after the current block.
-- **Restore original:** brings back the exact original HTML of every rewritten block, inline links included.
-- **Read mode:** page-wide line spacing, letter spacing and a 68ch line width.
-- **Selection bubble:** select text on any page and click Simplify (with Replace or Close) or Explain, without opening the panel.
-- **Two local backends:** Minico M1.1 350M in the browser (WebGPU, NPU via WebNN when the browser exposes it, or CPU), or any local OpenAI-compatible server (llama.cpp or MLX running Minico M2.1).
-- **Hardware acceleration picker:** Auto, GPU (WebGPU), Neural processor (NPU via WebNN), or CPU, with automatic fallback and the active device shown under the status line.
+Most pages are written for people who already know the subject. Jargon, long sentences and dense paragraphs are hard for people with ADHD or dyslexia, young readers, and anyone reading a second language. Cloud AI tools can simplify a page, but they send everything you read to a server.
 
-Sampling follows the model cards: temperature 0.6, top_p 0.95, min_p 0.05. Thinking is kept off or short: M1.1 runs with `enable_thinking: false`; the server backend sends `chat_template_kwargs: {"reasoning_effort":"low","enable_thinking":false}` alongside whatever reasoning budget the server is started with.
+## The solution
+
+Ecoglaze is a Chrome and Edge side panel. Open it on an article, pick how you want it written, and press **Rewrite page**. Each section is rewritten in place as it finishes. **Restore original** puts the exact HTML back.
+
+On the real Wikipedia article [Photosynthesis](https://en.wikipedia.org/wiki/Photosynthesis), on an Apple M5 Mac, in the browser with no server:
+
+| | Result |
+| --- | ---: |
+| Sections rewritten | 40 of 40 |
+| Time | 92.6 to 112.2 seconds over two runs |
+| Per section | 2.3 to 2.8 seconds |
+| Sent off the device | nothing |
+
+The first paragraph came back as:
+
+> Photosynthesis is when plants, algae, and cyanobacteria capture sunlight to make food. They turn light energy into chemical energy stored in complex organic molecules. These molecules include sugars, starches, phytoglycogen, and cellulose. Cells break down these molecules using cellular respiration to release energy.
+
+Five reading profiles: **Plain English**, **ADHD-friendly** (short bullets), **Dyslexia-friendly** (short sentences and plain words), **Young reader (10 to 13)**, and **Plain English (ESL)**.
+
+Select a sentence on any page to get a bubble with **Simplify** and **Explain** without opening the panel. **Read mode** adds line spacing, letter spacing and a 68-character line width to the page.
+
+## Built with
+
+- **[Minico M1.1](https://huggingface.co/Mincofficial/Minico-M1.1-ONNX)** 350M, ONNX q8, 510 MB, running inside the browser through [Transformers.js](https://huggingface.co/docs/transformers.js) 4.4.0 and onnxruntime-web 1.31.1, both vendored under `vendor/`.
+- **[Minico M2.1](https://huggingface.co/Mincofficial/Minico-M2.1-1.7B-GGUF)** 1.7B, through a local llama.cpp or MLX server when you want more speed or better rewrites.
+- **WebGPU**, **WebNN** (NPU on Windows browsers that expose it) or CPU for in-browser inference. **Plain JavaScript**, no build step, Manifest V3.
 
 ## Install
 
-1. Open `chrome://extensions` (or `edge://extensions`).
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and choose this folder (`ecoglaze/`).
-4. Pin **Ecoglaze** and click the toolbar icon on any article. The side panel opens on the right.
-5. Click **Load model** once. The first load downloads the 510 MB Minico M1.1 ONNX q8 build into the browser cache, then reuses it. Or pick **Local server** under *Model and settings*.
+Requires Chrome or Edge with WebGPU (any recent version on macOS, Windows or Linux).
 
-## Backends
+1. Download or clone this folder.
+2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and choose this folder.
+4. Pin **Ecoglaze**, then click its icon on any article. The side panel opens on the right.
+5. Click **Load model** once. The first load downloads the 510 MB model into the browser cache and reuses it afterwards.
 
-### In the browser (default)
+To read a page already open when you reload the extension, reload the page once. The selection bubble and the panel now say so and offer a **Reload page** button.
 
-- Model: `Mincofficial/Minico-M1.1-ONNX`, `onnx/model_quantized.onnx` (q8, 510 MB).
-- Runtime: vendored Transformers.js 4.4.0 and onnxruntime-web 1.31.1 (`vendor/`), so no CDN is touched at runtime.
-- Acceleration (`Model and settings` → Acceleration in this browser):
-  - **Auto** (default): WebGPU first, then NPU/WebGPU through WebNN when the browser exposes `navigator.ml`, then CPU (WASM).
-  - **GPU: WebGPU** uses Metal on macOS and Direct3D 12 on Windows, with a high-performance adapter requested by the runtime. Falls back to CPU if WebGPU fails.
-  - **Neural processor: NPU via WebNN** tries `webnn-npu`, `webnn-gpu`, `webnn-cpu`, then WebGPU, then WASM. Needs a browser that exposes WebNN (Chrome or Edge on Windows with WebNN enabled).
-  - **CPU: WASM** forces the WASM fallback. Much slower.
-- The settings panel shows what the browser exposes (WebGPU, WebNN) and the status line shows the device that actually loaded, for example `Minico M1.1, 350M, WebGPU`.
-- Prompt: Minico M1.1 chat template with `enable_thinking = false`, checked against `llama-server /apply-template`.
+## Speed options
 
-### Local server (optional, biggest speed and quality)
+Under **Model and settings** you choose where the model runs.
 
-llama.cpp with Minico M2.1, on the GPU on both macOS and Windows:
+**In this browser** is the default: Minico M1.1, 350M. Pick the acceleration:
+
+| Option | Tries, in order |
+| --- | --- |
+| Auto | WebGPU, WebNN NPU, WebNN GPU, WebNN CPU, CPU |
+| GPU: WebGPU | WebGPU, then CPU. Metal on macOS, Direct3D 12 on Windows |
+| Neural processor: NPU via WebNN | WebNN NPU, GPU, CPU, then WebGPU, then CPU. Needs Chrome or Edge with WebNN on Windows |
+| CPU: WASM | CPU only |
+
+The status line shows the device that actually loaded, for example `Minico M1.1, 350M, WebGPU`.
+
+**Local server** is faster and writes better, on macOS and Windows. Start Minico M2.1 with llama.cpp and point the panel at `http://localhost:8080/v1/chat/completions`:
 
 ```bash
 # macOS
 brew install llama.cpp
-# Windows (PowerShell or cmd)
+# Windows
 winget install ggml.llamacpp
 
 llama-server -hf Mincofficial/Minico-M2.1-1.7B-GGUF:Q6_K --jinja -c 32768 \
   --no-reasoning-preserve --reasoning-budget 0 -ngl 99 --port 8080
 ```
 
-Set the URL to `http://localhost:8080/v1/chat/completions`. `-ngl 99` offloads every layer to the GPU. On Windows, the `ggml.llamacpp` package ships a Vulkan build that works on AMD, Intel and NVIDIA; for NVIDIA you can also download the CUDA build from the llama.cpp releases and use the same command. `--reasoning-budget 0` matters: M2.1 has no true thinking-off mode and otherwise spends 400 to 1200 tokens reasoning before each paragraph. With it, a section takes about 2 to 4 seconds.
+`-ngl 99` puts every layer on the GPU. The Windows package is Vulkan; for NVIDIA you can also use the CUDA build from the llama.cpp releases. `--reasoning-budget 0` keeps M2.1 from spending 400 to 1200 tokens thinking before each section. Use `:Q4_K_M` instead of `:Q6_K` if you have less than 8 GB of RAM.
 
-MLX with Minico M2.1 (Apple silicon only):
+On Apple silicon you can use MLX instead. It needs `mlx-vlm==0.8.4`; `mlx-lm` does not support this architecture yet.
 
 ```bash
 python -m mlx_vlm.server --model Mincofficial/Minico-M2.1-1.7B-MLX-4bit --port 8084
 ```
 
-Set the URL to `http://127.0.0.1:8084/v1/chat/completions` and fill in the model name. Needs `mlx-vlm==0.8.4`; `mlx-lm` does not support the LFM3 architecture yet. MLX runs on the Metal GPU, not the Apple Neural Engine.
+Set the URL to `http://127.0.0.1:8084/v1/chat/completions` and fill in the model name.
 
 ## Privacy
 
-- Rewriting, explaining and model loading run on your machine. There is no analytics, telemetry or remote API call.
-- The extension requests network access only to `huggingface.co` and `*.hf.co` for the one-time model download, and to `localhost` / `127.0.0.1` for an optional local server.
-- Host permissions are `sidePanel`, `storage` and `tabs`; the last is used to find the article tab and send rewrite messages to it.
+- Rewriting, explaining and model loading run on your machine. No analytics, no telemetry, no remote API.
+- Network access is limited to `huggingface.co` and `*.hf.co` for the one-time model download, and `localhost` / `127.0.0.1` for an optional local server.
+- Permissions: `sidePanel`, `storage`, `tabs`. Tabs is used to find the article tab and send it messages.
+
+## How a rewrite works
+
+1. The content script collects visible text blocks from 60 to 1600 characters. Navigation, headers, footers, code, images, forms, buttons and links-only fragments are skipped.
+2. Each block goes to the model with the profile's prompt and fixed sampling: temperature 0.6, top_p 0.95, min_p 0.05. Thinking is off for M1.1 and short for the server.
+3. The reply is cleaned of thinking traces, code fences, preambles and trailing questions, then written into the block as plain text or a bullet list.
+4. The original HTML of every block is kept. **Restore original** puts all of it back, inline links included.
 
 ## Tested
 
-On an Apple M5, macOS 27, ego lite / Chromium 145+:
+- **Wikipedia, Photosynthesis:** 40 of 40 sections in 92.6 to 112.2 seconds with in-browser M1.1 on WebGPU, no server. Explain on a word or phrase returns an explanation of that phrase; Simplify on two-word fragments is weak with the 350M model.
+- **Four-paragraph sample page** (`test/sample-article.html`): 4 of 4 sections in 9.1 seconds in the browser, 7.7 to 15.2 seconds on the local M2.1 server.
+- **Restore original** returns the original HTML byte for byte, including after closing and reopening the panel.
+- **Selection bubble, read mode, Stop, acceleration fallback:** checked in Chrome / ego lite on macOS. Picking NPU via WebNN falls back to WebGPU when WebNN is not available and reports what loaded.
 
-- **Real Wikipedia article** (`en.wikipedia.org/wiki/Photosynthesis`): 40 of 40 sections rewritten with the in-browser Minico M1.1 on WebGPU in 92.6 to 112.2 seconds over two runs (2.3 to 2.8 seconds per section), no server.
-- **Sample article** (`test/sample-article.html`, 4 paragraphs): 4 of 4 sections in 9.1 seconds with the in-browser model; local server M2.1 in 7.7 to 15.2 seconds.
-- **Restore original** returns the original HTML byte for byte on all blocks, including after closing and reopening the panel.
-- **Selection bubble** Simplify + Replace and Explain both work on the real Wikipedia article; for example Explain returned: *"Photosynthesis is when plants use sunlight, water, and carbon dioxide to make their own food. It helps them grow and produces oxygen as a byproduct."*
-- **Read mode** toggles line spacing, letter spacing and line width on the page.
-- **Acceleration picker**: on the build machine (macOS, ego lite / Chromium 160) the browser reports WebGPU (Apple Metal 3) and no WebNN, so Auto loads on WebGPU. Choosing NPU via WebNN falls back to WebGPU and reports the device that actually loaded. The WebNN NPU path itself needs a Windows browser that exposes `navigator.ml` and was not exercised here.
+## Costs and limits
+
+- The in-browser model is free and offline after the first 510 MB download. A local server costs nothing but disk (1.43 GB for Q6_K) and RAM.
+- A rewrite pass is capped at 40 blocks. Blocks with images, forms or media are skipped.
+- Rewriting a block replaces inline links and emphasis with plain text until **Restore original**.
+- Chrome internal pages, PDFs and `file://` pages cannot be edited.
+- NPU support depends on the browser. On macOS the fast paths are WebGPU, MLX and llama.cpp; the Apple Neural Engine is not available to extensions.
+- The WebNN NPU path is implemented and falls back safely but was not exercised on a Windows NPU machine.
+- The model files are under the LFM Open License v1.0 (free under $10M revenue; keep `LICENSE` and `MODIFICATIONS.md` when redistributing the weights).
+
+## Using it fairly
+
+Rewrites are drafts. A 350M model can change or drop a detail, so check numbers, names and medical or legal pages against the original before relying on the rewrite. Hover or use **Restore original** to compare. Never use a rewrite as the only source for medical, legal or safety decisions.
 
 ## Files
 
-```
+```text
 manifest.json             MV3 manifest, fixed extension key (id fmbaagkeibdjfgkgoneghamegckfgboi),
                           CSP with wasm-unsafe-eval
-background.js             service worker: toolbar click opens the side panel; remembers the last web tab
+background.js             toolbar click opens the side panel, remembers the last web tab
 sidepanel.html/.css/.js   UI, profiles, backends, rewrite loop, selection handling
-lib/prompts.js            profiles, system prompts, output cleanup, token budgets
-content.js/.css           block extraction, rewrite rendering (bullets as ul/li), restore, read mode,
-                          selection bubble in a shadow DOM
-vendor/                   Transformers.js web bundle + onnxruntime-web wasm
+lib/prompts.js            profiles, prompts, output cleanup, token budgets
+content.js/.css           block extraction, bullet lists, restore, read mode, selection bubble
+vendor/                   Transformers.js web bundle and onnxruntime-web wasm
 icons/                    16, 48 and 128 px icons
-assets/                   logo.svg, icon128.png, screenshot.png (README)
-test/sample-article.html  four-paragraph test page with ids p1 to p4 and window.__ppOriginal
+assets/                   logo.svg, icon128.png, screenshot.png
+test/sample-article.html  four-paragraph sample page
 ```
-
-## Known limits
-
-- Rewriting a block replaces its inline children (links, emphasis) with plain text. **Restore original** brings the exact HTML back. Blocks containing images, forms or media are skipped.
-- Chrome-internal pages, PDFs and non-http(s) pages cannot be edited; there is no content script there.
-- A rewrite pass is capped at 40 blocks.
-- The first in-browser load downloads 510 MB (cached by the browser afterwards). The WASM fallback is much slower than WebGPU.
-- NPU support depends on the browser: WebNN (`navigator.ml`) is exposed by Chrome and Edge on Windows (and Edge WebNN builds); when it is missing, the NPU option falls back to WebGPU or CPU.
-- The Apple Neural Engine is not exposed to Chrome extensions; on macOS the fast paths are WebGPU (Metal), MLX, or llama.cpp Metal.
-- Model files are downloaded at runtime, not bundled. Minico M1.1 and M2.1 are under the LFM Open License v1.0 (free for organisations under the $10M revenue threshold; keep `LICENSE` and `MODIFICATIONS.md` when redistributing the weights).
-- The fixed `key` in `manifest.json` pins the extension id for reproducible testing; regenerate it for a release.
