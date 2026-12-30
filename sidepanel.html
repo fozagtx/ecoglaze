@@ -89,13 +89,27 @@
           </label>
         </fieldset>
 
+        <div id="accel-opts" class="accel-opts">
+          <label class="label" for="accelerator">Acceleration in this browser</label>
+          <div class="select-wrap">
+            <select id="accelerator" class="input select">
+              <option value="auto">Auto: fastest available</option>
+              <option value="webgpu">GPU: WebGPU</option>
+              <option value="webnn">Neural processor: NPU via WebNN</option>
+              <option value="cpu">CPU: WASM</option>
+            </select>
+            <svg class="select-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <p id="accel-detect" class="caption hint"></p>
+        </div>
+
         <div id="server-opts" class="server-opts" hidden>
           <label class="label" for="server-url">Chat completions URL</label>
           <input class="input" id="server-url" type="url" value="http://localhost:8080/v1/chat/completions" spellcheck="false">
           <label class="label" for="server-model">Model name (optional, required for MLX)</label>
           <input class="input" id="server-model" type="text" placeholder="Mincofficial/Minico-M2.1-1.7B-MLX-4bit" spellcheck="false">
-          <p class="caption hint">llama.cpp: <code>llama-server -hf Mincofficial/Minico-M2.1-1.7B-GGUF:Q6_K --jinja -c 32768 --no-reasoning-preserve --reasoning-budget 0 --port 8080</code></p>
-          <p class="caption hint">MLX: <code>mlx_vlm.server --model Mincofficial/Minico-M2.1-1.7B-MLX-4bit --port 8084</code>, then use <code>http://127.0.0.1:8084/v1/chat/completions</code> with the model name filled in.</p>
+          <p class="caption hint">llama.cpp, runs on the GPU on macOS and Windows: <code>brew install llama.cpp</code> (macOS) or <code>winget install ggml.llamacpp</code> (Windows), then <code>llama-server -hf Mincofficial/Minico-M2.1-1.7B-GGUF:Q6_K --jinja -c 32768 --no-reasoning-preserve --reasoning-budget 0 -ngl 99 --port 8080</code>. On Windows use the CUDA build for NVIDIA or the Vulkan build for AMD and Intel.</p>
+          <p class="caption hint">Apple silicon alternative: <code>mlx_vlm.server --model Mincofficial/Minico-M2.1-1.7B-MLX-4bit --port 8084</code>, then URL <code>http://127.0.0.1:8084/v1/chat/completions</code> with the model name filled in.</p>
         </div>
 
         <p class="caption hint">Sampling: temperature 0.6, top_p 0.95, min_p 0.05.</p>

@@ -15,7 +15,8 @@ Ecoglaze is a Chrome/Edge (Manifest V3) side-panel extension that rewrites any w
 - **Restore original:** brings back the exact original HTML of every rewritten block, inline links included.
 - **Read mode:** page-wide line spacing, letter spacing and a 68ch line width.
 - **Selection bubble:** select text on any page and click Simplify (with Replace or Close) or Explain, without opening the panel.
-- **Two local backends:** Minico M1.1 350M in the browser on WebGPU, or any local OpenAI-compatible server (llama.cpp or MLX running Minico M2.1).
+- **Two local backends:** Minico M1.1 350M in the browser (WebGPU, NPU via WebNN when the browser exposes it, or CPU), or any local OpenAI-compatible server (llama.cpp or MLX running Minico M2.1).
+- **Hardware acceleration picker:** Auto, GPU (WebGPU), Neural processor (NPU via WebNN), or CPU, with automatic fallback and the active device shown under the status line.
 
 Sampling follows the model cards: temperature 0.6, top_p 0.95, min_p 0.05. Thinking is kept off or short: M1.1 runs with `enable_thinking: false`; the server backend sends `chat_template_kwargs: {"reasoning_effort":"low","enable_thinking":false}` alongside whatever reasoning budget the server is started with.
 
@@ -33,27 +34,37 @@ Sampling follows the model cards: temperature 0.6, top_p 0.95, min_p 0.05. Think
 
 - Model: `Mincofficial/Minico-M1.1-ONNX`, `onnx/model_quantized.onnx` (q8, 510 MB).
 - Runtime: vendored Transformers.js 4.4.0 and onnxruntime-web 1.31.1 (`vendor/`), so no CDN is touched at runtime.
-- Device: WebGPU, with automatic fallback to WASM if WebGPU fails.
+- Acceleration (`Model and settings` → Acceleration in this browser):
+  - **Auto** (default): WebGPU first, then NPU/WebGPU through WebNN when the browser exposes `navigator.ml`, then CPU (WASM).
+  - **GPU: WebGPU** uses Metal on macOS and Direct3D 12 on Windows, with a high-performance adapter requested by the runtime. Falls back to CPU if WebGPU fails.
+  - **Neural processor: NPU via WebNN** tries `webnn-npu`, `webnn-gpu`, `webnn-cpu`, then WebGPU, then WASM. Needs a browser that exposes WebNN (Chrome or Edge on Windows with WebNN enabled).
+  - **CPU: WASM** forces the WASM fallback. Much slower.
+- The settings panel shows what the browser exposes (WebGPU, WebNN) and the status line shows the device that actually loaded, for example `Minico M1.1, 350M, WebGPU`.
 - Prompt: Minico M1.1 chat template with `enable_thinking = false`, checked against `llama-server /apply-template`.
 
-### Local server (optional, stronger model)
+### Local server (optional, biggest speed and quality)
 
-llama.cpp with Minico M2.1:
+llama.cpp with Minico M2.1, on the GPU on both macOS and Windows:
 
 ```bash
+# macOS
+brew install llama.cpp
+# Windows (PowerShell or cmd)
+winget install ggml.llamacpp
+
 llama-server -hf Mincofficial/Minico-M2.1-1.7B-GGUF:Q6_K --jinja -c 32768 \
-  --no-reasoning-preserve --reasoning-budget 0 --port 8080
+  --no-reasoning-preserve --reasoning-budget 0 -ngl 99 --port 8080
 ```
 
-Set the URL to `http://localhost:8080/v1/chat/completions`. `--reasoning-budget 0` matters: M2.1 has no true thinking-off mode and otherwise spends 400 to 1200 tokens reasoning before each paragraph. With it, a section takes about 2 to 4 seconds.
+Set the URL to `http://localhost:8080/v1/chat/completions`. `-ngl 99` offloads every layer to the GPU. On Windows, the `ggml.llamacpp` package ships a Vulkan build that works on AMD, Intel and NVIDIA; for NVIDIA you can also download the CUDA build from the llama.cpp releases and use the same command. `--reasoning-budget 0` matters: M2.1 has no true thinking-off mode and otherwise spends 400 to 1200 tokens reasoning before each paragraph. With it, a section takes about 2 to 4 seconds.
 
-MLX with Minico M2.1:
+MLX with Minico M2.1 (Apple silicon only):
 
 ```bash
 python -m mlx_vlm.server --model Mincofficial/Minico-M2.1-1.7B-MLX-4bit --port 8084
 ```
 
-Set the URL to `http://127.0.0.1:8084/v1/chat/completions` and fill in the model name. Needs `mlx-vlm==0.8.4`; `mlx-lm` does not support the LFM3 architecture yet.
+Set the URL to `http://127.0.0.1:8084/v1/chat/completions` and fill in the model name. Needs `mlx-vlm==0.8.4`; `mlx-lm` does not support the LFM3 architecture yet. MLX runs on the Metal GPU, not the Apple Neural Engine.
 
 ## Privacy
 
@@ -70,6 +81,7 @@ On an Apple M5, macOS 27, ego lite / Chromium 145+:
 - **Restore original** returns the original HTML byte for byte on all blocks, including after closing and reopening the panel.
 - **Selection bubble** Simplify + Replace and Explain both work on the real Wikipedia article; for example Explain returned: *"Photosynthesis is when plants use sunlight, water, and carbon dioxide to make their own food. It helps them grow and produces oxygen as a byproduct."*
 - **Read mode** toggles line spacing, letter spacing and line width on the page.
+- **Acceleration picker**: on the build machine (macOS, ego lite / Chromium 160) the browser reports WebGPU (Apple Metal 3) and no WebNN, so Auto loads on WebGPU. Choosing NPU via WebNN falls back to WebGPU and reports the device that actually loaded. The WebNN NPU path itself needs a Windows browser that exposes `navigator.ml` and was not exercised here.
 
 ## Files
 
@@ -93,5 +105,7 @@ test/sample-article.html  four-paragraph test page with ids p1 to p4 and window.
 - Chrome-internal pages, PDFs and non-http(s) pages cannot be edited; there is no content script there.
 - A rewrite pass is capped at 40 blocks.
 - The first in-browser load downloads 510 MB (cached by the browser afterwards). The WASM fallback is much slower than WebGPU.
+- NPU support depends on the browser: WebNN (`navigator.ml`) is exposed by Chrome and Edge on Windows (and Edge WebNN builds); when it is missing, the NPU option falls back to WebGPU or CPU.
+- The Apple Neural Engine is not exposed to Chrome extensions; on macOS the fast paths are WebGPU (Metal), MLX, or llama.cpp Metal.
 - Model files are downloaded at runtime, not bundled. Minico M1.1 and M2.1 are under the LFM Open License v1.0 (free for organisations under the $10M revenue threshold; keep `LICENSE` and `MODIFICATIONS.md` when redistributing the weights).
 - The fixed `key` in `manifest.json` pins the extension id for reproducible testing; regenerate it for a release.

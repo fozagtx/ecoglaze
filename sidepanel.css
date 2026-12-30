@@ -499,6 +499,11 @@ main.page > :nth-child(5) { animation-delay: 160ms; }
 .opt-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .opt-title { font: 600 13px/1.35 var(--font-sans); color: var(--text-1); }
 
+.accel-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-left: 21px; }
+.select-wrap { position: relative; }
+.select { appearance: none; padding-right: 30px; cursor: pointer; }
+.select-chev { position: absolute; right: 10px; top: 50%; width: 12px; height: 12px; margin-top: -6px; color: var(--text-2); pointer-events: none; }
+
 .server-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
 .server-opts .label { margin: 8px 0 2px; }
 .server-opts .label:first-child { margin-top: 0; }

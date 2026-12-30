@@ -1,5 +1,6 @@
 // Ecoglaze side panel: UI + local inference backends.
-// Backend A ("webgpu"): Minico M1.1 350M ONNX q8, runs in this page via Transformers.js (WebGPU, WASM fallback).
+// Backend A ("webgpu"): Minico M1.1 350M ONNX q8, runs in this page via Transformers.js.
+//   Acceleration: WebGPU GPU, WebNN NPU/GPU (when the browser exposes navigator.ml), or WASM CPU.
 // Backend B ("server"): OpenAI-compatible chat completions on localhost (llama.cpp or MLX).
 
 import { PROFILES, buildPrompt, cleanOutput, maxTokensFor } from "./lib/prompts.js";
@@ -28,12 +29,16 @@ const els = {
   serverOpts: document.getElementById("server-opts"),
   serverUrl: document.getElementById("server-url"),
   serverModel: document.getElementById("server-model"),
+  accelOpts: document.getElementById("accel-opts"),
+  accelerator: document.getElementById("accelerator"),
+  accelDetect: document.getElementById("accel-detect"),
 };
 
 const state = {
   backend: "webgpu",
   serverUrl: DEFAULT_SERVER,
   serverModel: "",
+  accel: "auto",
   profile: "plain",
   targetTabId: null,
   model: null, // { tokenizer, model, device }
@@ -76,14 +81,57 @@ function shortHost(url) {
   }
 }
 
+const DEVICE_LABELS = {
+  webgpu: "WebGPU",
+  "webnn-npu": "NPU (WebNN)",
+  "webnn-gpu": "GPU (WebNN)",
+  "webnn-cpu": "CPU (WebNN)",
+  webnn: "WebNN",
+  wasm: "CPU (WASM)",
+};
+
+function deviceLabel(device) {
+  return DEVICE_LABELS[device] || device;
+}
+
+function accelSupport() {
+  return {
+    gpu: typeof navigator !== "undefined" && !!navigator.gpu,
+    nn: typeof navigator !== "undefined" && !!navigator.ml,
+  };
+}
+
+// Ordered list of devices to try for this browser. The first that loads wins.
+function devicePlan() {
+  const { gpu, nn } = accelSupport();
+  const webgpu = gpu ? ["webgpu"] : [];
+  const webnn = nn ? ["webnn-npu", "webnn-gpu", "webnn-cpu"] : [];
+  if (state.accel === "cpu") return ["wasm"];
+  if (state.accel === "webgpu") return [...webgpu, "wasm"];
+  if (state.accel === "webnn") return [...webnn, ...webgpu, "wasm"];
+  // Auto: WebGPU GPU first (macOS and Windows), then NPU/WebNN when the browser exposes it, then CPU.
+  return [...webgpu, ...(nn ? ["webnn-npu", "webnn-gpu"] : []), "wasm"];
+}
+
+function renderAccelDetect() {
+  const { gpu, nn } = accelSupport();
+  const parts = [];
+  if (gpu) parts.push("WebGPU GPU");
+  if (nn) parts.push("WebNN NPU/GPU");
+  els.accelDetect.textContent = parts.length
+    ? "Available here: " + parts.join(", ") + ", plus CPU. NPU needs Chrome or Edge with WebNN on Windows."
+    : "No WebGPU or WebNN in this browser. CPU only.";
+}
+
 function renderBackendUi() {
   const server = state.backend === "server";
   els.serverOpts.hidden = !server;
+  els.accelOpts.hidden = server;
   els.btnLoad.hidden = server || !!state.model;
   if (server) {
     setModelStatus("Local server, " + shortHost(state.serverUrl));
   } else if (state.model) {
-    setModelStatus("Minico M1.1, 350M, " + (state.model.device === "webgpu" ? "WebGPU" : "CPU"));
+    setModelStatus("Minico M1.1, 350M, " + deviceLabel(state.model.device));
   } else {
     setModelStatus("Minico M1.1, 350M, not loaded");
   }
@@ -173,7 +221,7 @@ function loadWebGPUModel() {
       setModelStatus("Loading tokenizer");
       const tokenizer = await AutoTokenizer.from_pretrained(HF_MODEL);
 
-      const preferred = typeof navigator !== "undefined" && navigator.gpu ? "webgpu" : "wasm";
+      const plan = devicePlan();
       const progress_callback = (p) => {
         if (p && p.status === "progress" && p.file && /onnx/.test(p.file)) {
           const pct = typeof p.progress === "number" ? p.progress.toFixed(0) : "?";
@@ -182,20 +230,24 @@ function loadWebGPUModel() {
         }
       };
 
-      let model, device = preferred;
-      try {
-        setModelStatus(preferred === "webgpu" ? "Loading M1.1 on WebGPU" : "WebGPU unavailable, loading on CPU");
-        model = await AutoModelForCausalLM.from_pretrained(HF_MODEL, { dtype: "q8", device: preferred, progress_callback });
-      } catch (err) {
-        if (preferred !== "webgpu") throw err;
-        console.warn("WebGPU load failed, retrying on WASM", err);
-        device = "wasm";
-        setModelStatus("WebGPU failed, retrying on CPU");
-        model = await AutoModelForCausalLM.from_pretrained(HF_MODEL, { dtype: "q8", device: "wasm", progress_callback });
+      let model = null;
+      let device = null;
+      let lastError = null;
+      for (const candidate of plan) {
+        try {
+          setModelStatus(candidate === "wasm" && plan[0] !== "wasm" ? "Falling back to CPU" : "Loading M1.1 on " + deviceLabel(candidate));
+          model = await AutoModelForCausalLM.from_pretrained(HF_MODEL, { dtype: "q8", device: candidate, progress_callback });
+          device = candidate;
+          break;
+        } catch (err) {
+          lastError = err;
+          console.warn("Model load failed on " + candidate, err);
+        }
       }
+      if (!model) throw lastError || new Error("No device available for the model");
 
       state.model = { tokenizer, model, device };
-      setModelStatus("Minico M1.1, 350M, " + (device === "webgpu" ? "WebGPU" : "CPU"));
+      setModelStatus("Minico M1.1, 350M, " + deviceLabel(device));
       els.btnLoad.hidden = true;
       return state.model;
     } finally {
@@ -476,17 +528,21 @@ async function loadSettings() {
     backend: "webgpu",
     serverUrl: DEFAULT_SERVER,
     serverModel: "",
+    accel: "auto",
     profile: "plain",
   });
   state.backend = saved.backend === "server" ? "server" : "webgpu";
   state.serverUrl = saved.serverUrl || DEFAULT_SERVER;
   state.serverModel = saved.serverModel || "";
+  state.accel = ["auto", "webgpu", "webnn", "cpu"].includes(saved.accel) ? saved.accel : "auto";
   state.profile = PROFILES[saved.profile] ? saved.profile : "plain";
 
   els.profile.querySelectorAll('input[name="profile"]').forEach((r) => (r.checked = r.value === state.profile));
   els.serverUrl.value = state.serverUrl;
   els.serverModel.value = state.serverModel;
+  els.accelerator.value = state.accel;
   document.querySelectorAll('input[name="backend"]').forEach((r) => (r.checked = r.value === state.backend));
+  renderAccelDetect();
   renderBackendUi();
 }
 
@@ -529,6 +585,20 @@ function wire() {
       renderBackendUi();
     })
   );
+
+  els.accelerator.addEventListener("change", () => {
+    if (state.busy || state.loading) {
+      els.accelerator.value = state.accel;
+      return;
+    }
+    state.accel = els.accelerator.value;
+    saveSetting("accel", state.accel);
+    if (state.model) {
+      state.model = null;
+      setStatus("Ready", "idle");
+    }
+    renderBackendUi();
+  });
 
   els.serverUrl.addEventListener("change", () => {
     state.serverUrl = els.serverUrl.value.trim() || DEFAULT_SERVER;
