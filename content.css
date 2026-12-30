@@ -1,0 +1,28 @@
+/* Ecoglaze page styles: flat, no color wash on rewritten blocks; read mode. */
+
+ul.pp-list {
+  margin: 0.4em 0;
+  padding-left: 1.3em;
+}
+
+ul.pp-list li {
+  margin: 0.25em 0;
+}
+
+html.pp-read body {
+  letter-spacing: 0.02em !important;
+  line-height: 1.7 !important;
+}
+
+html.pp-read p,
+html.pp-read li,
+html.pp-read blockquote,
+html.pp-read dd {
+  max-width: 68ch;
+}
+
+html.pp-read p,
+html.pp-read li,
+html.pp-read blockquote {
+  margin-bottom: 0.8em !important;
+}
